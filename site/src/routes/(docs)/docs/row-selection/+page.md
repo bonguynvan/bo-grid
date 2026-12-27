@@ -25,9 +25,22 @@ Tick a few rows, then sort a column: the same rows stay ticked. The header check
 ```
 
 - Click a checkbox, or press <kbd>Space</kbd> on the focused row.
+- <kbd>Shift</kbd>+click a checkbox (or press <kbd>Shift</kbd>+<kbd>Space</kbd>) to tick every row from the last one you ticked to this one. The run takes the state of the box you click, so it clears a run as well.
 - The header checkbox selects or clears all rows that pass the current filters.
 - `onRowSelectionChange` receives the selected ids whenever the set changes.
 - `api.getSelectedRows()` returns the ticked rows themselves, in view order.
+
+## Which rows the header checkbox covers
+
+The header checkbox, and `api.getSelectedRows()`, work on every row the grid holds that passes the current filters, whether or not it is on screen:
+
+- rows on every page, with [pagination](../pagination/);
+- rows inside a closed group, with [grouping](../grouping/);
+- rows at every level of a [tree](../tree-data/), open or closed. For that the grid calls `getChildren` on closed rows too; a tree that loads children on demand (`loadChildren`) gives the ones loaded so far.
+
+Rows that a filter hides are left as they are: a row ticked before the filter was typed stays ticked, and `onRowSelectionChange` still lists it.
+
+A <kbd>Shift</kbd> run is narrower on purpose: it takes the rows shown between the two boxes, and leaves rows folded into a closed group between them alone.
 
 ## Row ids
 

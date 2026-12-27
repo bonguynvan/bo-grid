@@ -236,6 +236,163 @@ describe('group headers and the keyboard', () => {
   });
 });
 
+// A value the grid refuses (not a number, or turned down by `validate`) is
+// not dropped without a word: the editor stays open and says so.
+describe('a refused value', () => {
+  const type = (text: string): void => {
+    const input = editor() as HTMLInputElement;
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+  };
+
+  it('Enter keeps the editor open, marked invalid, with the text as typed', () => {
+    mount();
+    openOn(1, 'px');
+    type('12abc');
+    press(editor()!, 'Enter');
+    expect(edits).toHaveLength(0);
+    const input = editor() as HTMLInputElement;
+    expect(input).not.toBeNull();
+    expect(input.value).toBe('12abc');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('Tab does not move on from a refused value', () => {
+    mount();
+    openOn(1, 'px');
+    type('x');
+    press(editor()!, 'Tab');
+    expect(editor()).not.toBeNull();
+    expect(active()).toBe('r0-c1');
+  });
+
+  it('typing clears the mark, and a good value then commits', () => {
+    mount();
+    openOn(1, 'px');
+    type('abc');
+    press(editor()!, 'Enter');
+    type('12.5');
+    expect(editor()!.getAttribute('aria-invalid')).toBeNull();
+    press(editor()!, 'Enter');
+    expect(edits.map((e) => e.value)).toEqual([12.5]);
+    expect(editor()).toBeNull();
+    expect(document.activeElement).toBe(gridEl());
+  });
+
+  it('Escape leaves a refused editor without writing', () => {
+    mount();
+    openOn(1, 'px');
+    type('abc');
+    press(editor()!, 'Enter');
+    press(editor()!, 'Escape');
+    expect(editor()).toBeNull();
+    expect(edits).toHaveLength(0);
+    expect(document.activeElement).toBe(gridEl());
+  });
+
+  it('a value turned down by validate keeps the editor open too, and validate runs once', () => {
+    let calls = 0;
+    m = mountGrid({
+      columns: [
+        {
+          type: 'number',
+          key: 'px',
+          header: 'Px',
+          editable: true,
+          validate: (v: unknown) => {
+            calls++;
+            return Number(v) >= 0;
+          },
+        },
+      ],
+      rows: rows(),
+      onCellEdit: (e: CellEditEvent) => edits.push(e),
+    });
+    openOn(1, 'px');
+    type('-4');
+    press(editor()!, 'Enter');
+    expect(editor()!.getAttribute('aria-invalid')).toBe('true');
+    expect(edits).toHaveLength(0);
+    expect(calls).toBe(1);
+    type('4');
+    press(editor()!, 'Enter');
+    expect(edits.map((e) => e.value)).toEqual([4]);
+    expect(calls).toBe(2);
+  });
+
+  it('writes once when onCellEdit moves the focus away', () => {
+    const elsewhere = document.createElement('input');
+    document.body.appendChild(elsewhere);
+    m = mountGrid({
+      columns,
+      rows: rows(),
+      onCellEdit: (e: CellEditEvent) => {
+        edits.push(e);
+        elsewhere.focus(); // a confirm dialog, an order ticket
+      },
+    });
+    openOn(1, 'px');
+    type('15');
+    press(editor()!, 'Enter');
+    flushSync();
+    elsewhere.remove();
+    expect(edits.map((e) => e.value)).toEqual([15]);
+    expect(editor()).toBeNull();
+  });
+
+  it('closes the editor even when onCellEdit throws, and does not write again', () => {
+    let calls = 0;
+    m = mountGrid({
+      columns,
+      rows: rows(),
+      onCellEdit: () => {
+        calls++;
+        throw new Error('rejected by the app');
+      },
+    });
+    openOn(1, 'px');
+    type('15');
+    const input = editor()!;
+    const errors: unknown[] = [];
+    const onError = (e: ErrorEvent) => {
+      errors.push(e.error);
+      e.preventDefault();
+    };
+    window.addEventListener('error', onError);
+    try {
+      press(input, 'Enter');
+    } catch (e) {
+      errors.push(e);
+    }
+    window.removeEventListener('error', onError);
+    flushSync();
+    expect(errors).toHaveLength(1);
+    expect(editor()).toBeNull();
+    input.dispatchEvent(new FocusEvent('blur'));
+    expect(calls).toBe(1);
+  });
+
+  it('leaving the editor with a refused value closes it and keeps the old value', () => {
+    mount();
+    openOn(1, 'px');
+    type('abc');
+    editor()!.dispatchEvent(new FocusEvent('blur'));
+    flushSync();
+    expect(editor()).toBeNull();
+    expect(edits).toHaveLength(0);
+  });
+
+  it('reads a number typed in the grid locale', () => {
+    m = mountGrid({ columns, rows: rows(), locale: 'vi-VN', onCellEdit: (e: CellEditEvent) => edits.push(e) });
+    openOn(1, 'px');
+    type('1,5');
+    press(editor()!, 'Enter');
+    expect(edits.map((e) => e.value)).toEqual([1.5]);
+  });
+});
+
 describe('a row source', () => {
   it('a new sort clears the selection (its rows reload)', async () => {
     const { createArraySource } = await import('./source.js');

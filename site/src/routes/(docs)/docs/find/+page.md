@@ -27,7 +27,8 @@ It is off by default, because while the grid has focus it takes Ctrl/⌘+F from 
 - It matches what the cells show (their formatted text), ignoring case, and counts the matches ("3 of 12").
 - <kbd>Enter</kbd> and <kbd>Shift</kbd>+<kbd>Enter</kbd> step through them; each match is focused and scrolled into view.
 - <kbd>Escape</kbd> closes the bar and returns focus to the grid.
-- It searches in-memory rows (not a `source`), up to 10,000 matches.
+- Rows inside a closed group or under a closed tree node are searched too. Stepping to a match there opens the group, or the tree nodes above the row, and leaves the rest closed.
+- It searches in-memory rows (not a `source`), up to 10,000 matches. In a tree that loads children on demand, or with server-side groups, it searches the rows loaded so far.
 
 Matches are found once per query and view, not on every tick, so on a live board the values can move after the bar has found them.
 

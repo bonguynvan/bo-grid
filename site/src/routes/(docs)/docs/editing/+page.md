@@ -40,6 +40,7 @@ Keep the rows in `$state` so the cell shows the new value once you write it. The
 - <kbd>Enter</kbd> or leaving the cell saves; <kbd>Tab</kbd> saves and moves to the next cell (on to the next row at the end of one); <kbd>Escape</kbd> cancels. The grid keeps the keyboard afterwards.
 - Picking an option in a dropdown with the pointer saves at once; with the arrow keys, <kbd>Enter</kbd> saves.
 - What you type is yours until you save: a live update to the cell does not overwrite it.
+- A value the grid refuses (text in a number column, or one `validate` turns down) is not dropped on <kbd>Enter</kbd> or <kbd>Tab</kbd>: the editor stays open, marked invalid (`aria-invalid`), with the text to correct. <kbd>Escape</kbd> cancels. Leaving the cell with a refused value closes the editor and keeps the old value.
 
 ## The editor for each type
 
@@ -47,7 +48,7 @@ The editor matches the column:
 
 | Column | Editor | `e.value` |
 | --- | --- | --- |
-| Number types (`number`, `price`, `percent`, `volume`, `currency`, `heatmap`) | a text input with a numeric keypad, so `-` and `.` type as expected | a number; a blank, or text that is not a number, is refused |
+| Number types (`number`, `price`, `percent`, `volume`, `currency`, `heatmap`) | a text input with a numeric keypad, so `-` and `.` type as expected | a number; a blank, or text that is not a number, is refused (see [Typing numbers](#typing-numbers)) |
 | `date` | the browser's date picker | epoch milliseconds |
 | Any column with `options` | a dropdown | the chosen string |
 | Everything else | text input | the typed string |
@@ -61,6 +62,21 @@ Give an editable column `options` to pick from a list instead of typing:
 ```ts
 { type: 'text', key: 'status', header: 'Status', editable: true, options: ['New', 'Active', 'Closed'] }
 ```
+
+## Typing numbers
+
+A number is read as it is written in code first: `1500`, `1500.5`, `-3.5`. Text that is not such a number is then read the way the column's `locale` (or the grid's) writes numbers:
+
+| Typed | `en-US` (the default) | `vi-VN`, `de-DE` |
+| --- | --- | --- |
+| `1500.5` | 1500.5 | 1500.5 |
+| `1,234.5` | 1234.5 | refused |
+| `1.234,5` | refused | 1234.5 |
+| `1,5` | refused | 1.5 |
+
+- Grouped digits have to be grouped as the locale groups them. Where a comma separates thousands, `1,5` and `0,125` are refused, never read as 15 or 125.
+- A plain number always wins: `1.500` is 1.5 in every locale. Use `parse` to read it another way.
+- Paste and the fill handle read numbers the same way.
 
 ## Validation
 

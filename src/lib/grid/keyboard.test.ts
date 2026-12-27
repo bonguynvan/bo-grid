@@ -57,7 +57,8 @@ describe('keyAction: editing and activation', () => {
   });
 
   it('Space toggles the focused row only with the checkbox column on', () => {
-    expect(keyAction(press(' '), state({ rowSelection: true }))).toEqual({ kind: 'toggleRow', r: 2 });
+    expect(keyAction(press(' '), state({ rowSelection: true }))).toEqual({ kind: 'toggleRow', r: 2, range: false });
+    expect(keyAction(press(' ', { shiftKey: true }), state({ rowSelection: true }))).toEqual({ kind: 'toggleRow', r: 2, range: true });
     expect(keyAction(press(' '), state())).toBeNull();
   });
 });

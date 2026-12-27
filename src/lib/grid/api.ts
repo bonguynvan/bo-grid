@@ -47,7 +47,9 @@ export interface GridApi {
       const cell = api.getFocusedCell();
       if (cell) openTicket(cell.row); */
   getFocusedCell(): { row: GridRow; column: ColumnDef } | null;
-  /** Ticked rows (needs `rowSelection`), in view order.
+  /** Ticked rows (needs `rowSelection`), in view order: those that pass the
+      filters, on every page, inside closed groups and at every level of a
+      tree.
       @example
       const ids = api.getSelectedRows().map((row) => row.id); */
   getSelectedRows(): GridRow[];

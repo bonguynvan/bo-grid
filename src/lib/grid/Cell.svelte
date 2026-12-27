@@ -125,7 +125,9 @@
     onCellEnter?: (r: number, c: number, e: PointerEvent) => void;
     onCellClick?: (r: number, c: number, e: MouseEvent) => void;
     onCellDblClick?: (r: number, c: number) => void;
-    onEditCommit?: (raw: string) => void;
+    /** The editor's text, to parse and save. False when the grid refuses it
+        (not a number, turned down by `validate`). */
+    onEditCommit?: (raw: string) => boolean;
     /** A custom editor's committed value (typed, not a string to parse). */
     onEditCommitValue?: (value: unknown) => void;
     /** What has been typed so far in the editor, as it changes. */
@@ -158,10 +160,14 @@
   }
 
   let cancelled = false;
+  // The editor's text when it opened: Enter on an untouched editor closes it,
+  // whatever the grid makes of that text (a blank number cell is not a trap).
+  let openedWith = '';
   // A select editor saves as soon as the pointer picks an option; changes made
   // with the arrow keys wait for Enter (a closed select changes on each arrow).
   let pickedByPointer = false;
   function focusSelect(node: HTMLInputElement) {
+    openedWith = seed != null ? '' : node.value;
     node.focus();
     // Only text/search inputs support text selection; number/date inputs throw.
     if (node.type !== 'text' && node.type !== 'search') return;
@@ -170,16 +176,24 @@
     if (seed != null) node.setSelectionRange(node.value.length, node.value.length);
     else node.select();
   }
-  function focusEl(node: HTMLElement) {
+  function focusEl(node: HTMLSelectElement) {
+    openedWith = node.value;
     node.focus();
   }
   function onEditKey(e: KeyboardEvent) {
     e.stopPropagation(); // keep arrows/Enter in the input, not the grid
     if (e.key !== 'Enter' && e.key !== 'Escape' && e.key !== 'Tab') return;
     e.preventDefault(); // Tab: the grid moves the focus, not the browser
-    if (e.key === 'Escape') cancelled = true;
-    // Blurring commits (or cancels) the edit; then the grid takes the focus.
-    (e.currentTarget as HTMLElement).blur();
+    const el = e.currentTarget as HTMLInputElement | HTMLSelectElement;
+    if (e.key === 'Escape') {
+      cancelled = true;
+      el.blur(); // cancels the edit
+    } else if (onEditCommit?.(el.value) === false) {
+      // Refused: the editor stays open and says so, with the text to correct.
+      if (el.value !== openedWith) return el.setAttribute('aria-invalid', 'true');
+      onEditCancel?.();
+    }
+    // The edit is over; the grid takes the focus.
     onEditKeyDone?.(e.key === 'Tab' ? (e.shiftKey ? -1 : 1) : 0);
   }
   // Custom editors: keys stay inside the editor (no grid navigation), Escape
@@ -222,8 +236,8 @@
     if (cancelled) {
       cancelled = false;
       onEditCancel?.();
-    } else {
-      onEditCommit?.(v);
+    } else if (onEditCommit?.(v) === false) {
+      onEditCancel?.(); // refused, and the user has left: the old value stays
     }
   }
 
@@ -535,6 +549,7 @@
       onblur={onEditBlur}
       onpointerup={() => (pickedByPointer = true)}
       onchange={(e) => {
+        e.currentTarget.removeAttribute('aria-invalid');
         if (!pickedByPointer) return;
         e.currentTarget.blur();
         onEditKeyDone?.(0);
@@ -553,7 +568,10 @@
       inputmode={editorType === 'number' ? 'decimal' : undefined}
       value={untrack(() => seed ?? editorValue)}
       use:focusSelect
-      oninput={(e) => onEditDraft?.(e.currentTarget.value)}
+      oninput={(e) => {
+        e.currentTarget.removeAttribute('aria-invalid');
+        onEditDraft?.(e.currentTarget.value);
+      }}
       onkeydown={onEditKey}
       onblur={onEditBlur}
       onpointerdown={(e) => e.stopPropagation()}
@@ -922,6 +940,11 @@
     background: var(--bo-bg);
     border: 1px solid var(--bo-sel-border);
     outline: none;
+  }
+  /* A value the grid refused (set from the key handler, hence :global). */
+  .bo-edit:global([aria-invalid='true']) {
+    border-color: var(--bo-amber);
+    box-shadow: inset 0 0 0 1px var(--bo-amber);
   }
   .dim {
     color: var(--bo-text-dim);
