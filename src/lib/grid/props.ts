@@ -71,7 +71,10 @@ export interface GridPropsDef {
       @default true */
   cellSelection?: boolean;
   /** Show a leading checkbox column for whole-row selection (keyed by row id,
-      stable across sort/filter).
+      stable across sort/filter). Shift+click (or Shift+Space) ticks every
+      row from the last one ticked to this one. The header checkbox covers
+      every row that passes the filters: on every page, inside closed groups
+      and at every level of a tree.
       @default false */
   rowSelection?: boolean;
   /** Called with the selected row ids whenever the row-selection set changes.
@@ -330,9 +333,10 @@ export interface GridPropsDef {
   rowPinning?: boolean;
   /** Ctrl/⌘+F in the grid opens a find bar: it matches the cells' displayed
       text (case-insensitive) and steps through matches with Enter /
-      Shift+Enter, focusing and scrolling to each. Escape closes it. Off by
-      default, as it takes Ctrl+F from the browser while the grid has focus.
-      In-memory rows only.
+      Shift+Enter, focusing and scrolling to each. It also finds rows inside
+      a closed group or tree node, and opens them when it steps there. Escape
+      closes it. Off by default, as it takes Ctrl+F from the browser while the
+      grid has focus. In-memory rows only.
       @default false */
   findBar?: boolean;
   /** Scale every column with the grid, in proportion to its `width`, instead

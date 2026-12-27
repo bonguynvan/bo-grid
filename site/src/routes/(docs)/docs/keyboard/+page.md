@@ -26,6 +26,7 @@ Click a row, then press <kbd>B</kbd>, <kbd>S</kbd> or <kbd>Delete</kbd>; <kbd>Sh
 | <kbd>F2</kbd> | Edit the focused cell |
 | A printable key | Start editing the focused cell with that character |
 | <kbd>Space</kbd> | Tick the focused row (with `rowSelection`) |
+| <kbd>Shift</kbd>+<kbd>Space</kbd> | Tick every row from the last one ticked to the focused row |
 | <kbd>Ctrl/⌘</kbd>+<kbd>A</kbd> / <kbd>C</kbd> / <kbd>V</kbd> | Select all / copy / paste |
 | <kbd>Ctrl/⌘</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd> | Undo / redo an edit, paste or fill |
 | <kbd>Ctrl/⌘</kbd>+<kbd>F</kbd> | Open the find bar (with `findBar`) |

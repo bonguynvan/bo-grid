@@ -10,7 +10,7 @@ type MenuItem = { label: string; onSelect: () => void };
 export type KeyAction =
   | { kind: 'edit'; r: number; c: number; seed: string | null }
   | { kind: 'rowClick'; r: number }
-  | { kind: 'toggleRow'; r: number }
+  | { kind: 'toggleRow'; r: number; range: boolean }
   | { kind: 'find' }
   | { kind: 'undo' }
   | { kind: 'redo' }
@@ -83,8 +83,9 @@ export function keyAction(e: Keys, s: KeyState): KeyAction | null {
   }
   // F2 edits the focused cell, as in a spreadsheet.
   if (e.key === 'F2' && f && !s.editing && s.canEdit(f.c)) return { kind: 'edit', r: f.r, c: f.c, seed: null };
-  // Space ticks the focused row when the checkbox column is on.
-  if (e.key === ' ' && s.rowSelection && f && !s.editing && s.hasRow(f.r)) return { kind: 'toggleRow', r: f.r };
+  // Space ticks the focused row when the checkbox column is on; with Shift,
+  // every row from the last one ticked to it.
+  if (e.key === ' ' && s.rowSelection && f && !s.editing && s.hasRow(f.r)) return { kind: 'toggleRow', r: f.r, range: e.shiftKey };
   // Type-to-edit, as in a spreadsheet.
   if (!mod && !e.altKey && e.key.length === 1 && e.key !== ' ' && f && !s.editing) {
     if (s.canTypeToEdit(f.c) && s.hasRow(f.r)) return { kind: 'edit', r: f.r, c: f.c, seed: e.key };

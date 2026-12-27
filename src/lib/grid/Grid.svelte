@@ -210,26 +210,40 @@
   // step (history.batch).
   const history = createEditHistory<GridRow, ColumnDef>();
 
-  // Parse a raw string for cell (r,c) and write it. Shared by the built-in
-  // inline editor, paste and fill. False when rejected (not editable, missing
-  // row, unparseable, or refused by `validate`).
-  function writeCell(r: number, c: number, raw: string): boolean {
+  // ---- Writing a cell -------------------------------------------------------
+  // A write is checked first (the cell is editable, the text parses, `validate`
+  // accepts the value) and emitted after, so the grid can close its editor in
+  // between: onCellEdit may move the focus or throw, and must find no open
+  // edit to commit a second time.
+  type CellWrite = { row: GridRow; col: ColumnDef; value: unknown };
+  // The write of an already-typed value to cell (r,c); null when refused.
+  function checkWrite(r: number, c: number, value: unknown): CellWrite | null {
     const col = cols[c];
     const row = dataAt(r);
-    if (!col || !row || !isEditable(col)) return false;
-    const parsed = parseCellInput(col, raw, row);
-    return parsed.ok && writeValue(r, c, parsed.value);
+    if (!col || !row || !isEditable(col)) return null;
+    if (col.validate && !col.validate(value, row)) return null; // consumer rejected it
+    return { row, col, value };
   }
-  // Validate an already-typed value, emit onCellEdit and record it for undo.
-  function writeValue(r: number, c: number, value: unknown): boolean {
+  // The same from raw text, parsed for the column; null when refused.
+  function parseWrite(r: number, c: number, raw: string): CellWrite | null {
     const col = cols[c];
     const row = dataAt(r);
-    if (!col || !row || !isEditable(col)) return false;
-    if (col.validate && !col.validate(value, row)) return false; // consumer rejected it
+    if (!col || !row || !isEditable(col)) return null;
+    const parsed = parseCellInput(col, raw, row);
+    return parsed.ok ? checkWrite(r, c, parsed.value) : null;
+  }
+  // Emit onCellEdit and record the write for undo.
+  function emitWrite({ row, col, value }: CellWrite): void {
     const old = row[col.key] ?? '';
     onCellEdit?.({ row, column: col, value });
     if (onCellEdit) history.record({ row, col, old, value });
-    return true;
+  }
+  // Parse a raw string for cell (r,c) and write it: paste and fill. False
+  // when refused.
+  function writeCell(r: number, c: number, raw: string): boolean {
+    const w = parseWrite(r, c, raw);
+    if (w) emitWrite(w);
+    return !!w;
   }
   function undo(): void {
     if (history.undo((e) => onCellEdit?.({ row: e.row, column: e.col, value: e.old }))) closeEdit();
@@ -251,16 +265,26 @@
     else if (c < 0 && f.r > 0) focusTo(f.r - 1, last, false);
     else focusTo(f.r, Math.max(0, Math.min(last, c)), false);
   }
-  function commitEdit(r: number, c: number, rowId: string | number, raw: string) {
-    if (!isOpenEdit(rowId, c)) return;
+  // False when the text is refused: the edit stays open for the cell to mark
+  // (a key) or cancel (the user left). A commit that is no longer the open
+  // edit's has nothing to refuse.
+  function commitEdit(r: number, c: number, rowId: string | number, raw: string): boolean {
+    if (!isOpenEdit(rowId, c)) return true;
+    const w = parseWrite(r, c, raw);
+    if (!w) return false;
+    // `validate` ran above and may have ended the edit itself (a dialog takes
+    // the focus, and the blur commits): then this commit is no longer open.
+    if (!isOpenEdit(rowId, c)) return true;
     closeEdit();
-    writeCell(r, c, raw);
+    emitWrite(w);
+    return true;
   }
   // A custom editor's typed value: no parsing, still validated.
   function commitValue(r: number, c: number, rowId: string | number, value: unknown) {
     if (!isOpenEdit(rowId, c)) return;
     closeEdit();
-    writeValue(r, c, value);
+    const w = checkWrite(r, c, value);
+    if (w) emitWrite(w);
   }
 
   // Per-row state (rowstate.svelte.ts): selection, collapsed groups, expanded
@@ -327,10 +351,25 @@
   }
 
   const isRowSelected = (id: string | number): boolean => rowState.isSelected(id);
-  function toggleRow(id: string | number): void {
-    rowState.toggleSelected(id);
+  // The row last ticked or cleared by hand, by id: where a Shift run starts.
+  let rangeFrom: string | number | undefined;
+  // Tick or clear a row. With `range` (Shift), every row shown from the last
+  // one ticked to this one takes this row's new state; rows folded into a
+  // closed group between them are left as they are. In-memory rows only.
+  function toggleRow(id: string | number, range = false): void {
+    const from = range && rangeFrom !== undefined ? dataRowIndex(rangeFrom) : -1;
+    const to = from < 0 ? -1 : dataRowIndex(id);
+    if (to < 0) rowState.toggleSelected(id);
+    else {
+      const run: Array<string | number> = [];
+      for (const it of flat.slice(Math.min(from, to), Math.max(from, to) + 1)) if (it.kind === 'data') run.push(getRowId(it.row));
+      rowState.setSelected(run, !rowState.isSelected(id));
+    }
+    rangeFrom = id;
     onRowSelectionChange?.(rowState.selectedIds());
   }
+  // A click carries the Shift key; the change that follows it does not.
+  let shiftTick = false;
 
   const ordered = $derived(
     colState.order.length === columns.length ? colState.order.map((i) => columns[i]) : columns,
@@ -1217,6 +1256,73 @@
     return untrack(() => buildFlatRows(v, gb, rowState.collapsed));
   });
 
+  // The same rows with every group and tree node open: what find searches and
+  // what the header checkbox covers, since a folded row is still a row of the
+  // grid. A lazy tree or server-side group gives the rows it has loaded. Only
+  // built when something reads it (find is open, or a tree has checkboxes).
+  const NONE_FOLDED: ReadonlySet<string> = new Set();
+  const unfolded = $derived.by<VisualRow[]>(() => {
+    if (treeData) {
+      const roots = rows;
+      // Rebuilt whenever `flat` is: an app may fill a node's children as it opens.
+      rowState.expandVersion;
+      rowState.loadVersion;
+      return untrack(() =>
+        buildTreeRows(roots, {
+          childrenOf: (r) => (loadChildren ? rowState.loadedRows(getRowId(r)) : getChildren?.(r)),
+          hasChildren: hasChildren ?? ((r) => !!getChildren?.(r)?.length),
+          isExpanded: () => true,
+        }),
+      );
+    }
+    if (lazyGrouped && lazyGroups) {
+      const groups = lazyGroups;
+      rowState.loadVersion;
+      return untrack(() =>
+        buildLazyGroupRows(groups, { isExpanded: () => true, rowsOf: (key) => rowState.loadedRows(key), isLoading: () => false }),
+      );
+    }
+    rowState.collapseVersion;
+    if (rowState.collapsed.size === 0) return flat;
+    const v = pageRows;
+    const gb = groupBy;
+    return untrack(() => buildFlatRows(v, gb, NONE_FOLDED));
+  });
+  // Open whatever folds away the row at `i` of `unfolded`: its groups, or the
+  // tree nodes above it.
+  function unfoldTo(i: number): void {
+    const list = unfolded;
+    if (!treeData) {
+      for (const g of activeGroupsAt(list, i)) {
+        if (lazyGrouped) {
+          if (!rowState.isExpanded(g.path)) rowState.toggleExpanded(g.path);
+        } else if (rowState.collapsed.has(g.path)) rowState.toggleCollapsed(g.path);
+      }
+      return;
+    }
+    const at = list[i];
+    let depth = at.kind === 'data' ? (at.depth ?? 0) : 0;
+    for (let j = i - 1; j >= 0 && depth > 0; j--) {
+      const it = list[j];
+      if (it.kind !== 'data' || (it.depth ?? 0) >= depth) continue;
+      depth = it.depth ?? 0;
+      const id = getRowId(it.row);
+      if (!rowState.isExpanded(id)) rowState.toggleExpanded(id);
+    }
+  }
+  // Where the row at `r` of `flat` is in `unfolded` (0 when it is not there).
+  function unfoldedIndex(r: number): number {
+    const list = unfolded;
+    const it = flat[r];
+    if (list === flat || !it) return r;
+    // By id, not identity: `getChildren` may build its rows afresh on each call.
+    const id = it.kind === 'data' ? getRowId(it.row) : undefined;
+    const at = list.findIndex((u) =>
+      it.kind === 'group' ? u.kind === 'group' && u.group.path === it.group.path : u.kind === 'data' && getRowId(u.row) === id,
+    );
+    return Math.max(0, at);
+  }
+
   // Screen readers track the active cell via aria-activedescendant (the focus
   // cell is always scrolled into view, so its element exists in the DOM).
   // A focus on a group header points at the group's own cell (it has no
@@ -1312,11 +1418,20 @@
     if (viewportEl) viewportEl.scrollTop = 0;
   }
 
+  // The rows the header checkbox and getSelectedRows cover: every row that
+  // passes the filters, on every page and folded away or not. A tree gives
+  // its rows at every level, in tree order.
+  const allRows = $derived.by<GridRow[]>(() => {
+    if (!treeData && !lazyGrouped) return view;
+    const out: GridRow[] = [];
+    for (const it of unfolded) if (it.kind === 'data') out.push(it.row);
+    return out;
+  });
   // Header select-all state over the in-memory rows (source mode can't enumerate
   // unloaded ids, so the header checkbox is disabled there).
   const selectAll = $derived.by(() => {
     if (source) return { checked: false, indeterminate: false };
-    const v = view;
+    const v = allRows;
     let n = 0;
     for (const r of v) if (rowState.isSelected(getRowId(r))) n++;
     return { checked: n > 0 && n === v.length, indeterminate: n > 0 && n < v.length };
@@ -1325,7 +1440,7 @@
   function toggleAll(): void {
     if (source) return;
     rowState.setSelected(
-      view.map((r) => getRowId(r)),
+      allRows.map((r) => getRowId(r)),
       !selectAll.checked,
     );
     onRowSelectionChange?.(rowState.selectedIds());
@@ -2141,7 +2256,7 @@
   }
 
   function getSelectedRows(): GridRow[] {
-    return view.filter((r) => rowState.isSelected(getRowId(r)));
+    return allRows.filter((r) => rowState.isSelected(getRowId(r)));
   }
 
   // ---- Auto width (`autoWidth` columns) ---------------------------------------
@@ -2324,6 +2439,18 @@
     findRequest = null;
     gridEl?.focus();
   }
+  // Focus a match: `r` counts in `unfolded`, so a row folded away is opened
+  // first and then found where it now shows.
+  function goToFound(r: number, c: number): void {
+    const it = unfolded[r];
+    if (it?.kind !== 'data') return;
+    if (unfolded !== flat) {
+      unfoldTo(r);
+      flushSync(); // the rows it opened take their place before the scroll to the match
+    }
+    const vr = dataRowIndex(getRowId(it.row));
+    if (vr >= 0) focusTo(vr, c, false);
+  }
 
   async function copySelection() {
     const b = sel.bounds;
@@ -2483,7 +2610,7 @@
       }
       case 'toggleRow': {
         const row = dataAt(a.r);
-        if (row) toggleRow(getRowId(row));
+        if (row) toggleRow(getRowId(row), a.range);
         return;
       }
       case 'find':
@@ -2579,11 +2706,11 @@
     {@const Find = FindBarComp}
     <Find
       request={findRequest}
-      rows={flat}
+      rows={unfolded}
       columns={cols}
       labels={L}
-      getFocus={() => sel.focus}
-      onGo={(r, c) => focusTo(r, c, false)}
+      getFocus={() => (sel.focus ? { r: unfoldedIndex(sel.focus.r), c: sel.focus.c } : null)}
+      onGo={goToFound}
       onClose={closeFind}
     />
   {/if}
@@ -2927,8 +3054,14 @@
                   checked={isRowSelected(getRowId(item.row))}
                   aria-label={L.selectRow}
                   onpointerdown={(e) => e.stopPropagation()}
-                  onclick={(e) => e.stopPropagation()}
-                  onchange={() => toggleRow(getRowId(item.row))}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    shiftTick = e.shiftKey;
+                  }}
+                  onchange={() => {
+                    toggleRow(getRowId(item.row), shiftTick);
+                    shiftTick = false;
+                  }}
                 />
               </span>
             {/if}

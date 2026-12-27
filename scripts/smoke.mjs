@@ -181,14 +181,19 @@ await wait(40);
 const editedText = document.querySelectorAll('.row')[0].querySelectorAll('.c')[TARGET_COL].textContent.trim();
 if (editedText !== '999.99') fail(`inline edit did not commit (cell shows "${editedText}")`);
 
-// Edit validation: the Target column rejects negatives — an invalid edit keeps
-// the previous value.
+// Edit validation: the Target column rejects negatives. Enter on a refused
+// value keeps the editor open, marked invalid; Escape then leaves the previous
+// value in the cell.
 document.querySelectorAll('.row')[0].querySelectorAll('.c')[TARGET_COL]
   .dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
 await wait(40);
 const badInput = document.querySelectorAll('.row')[0].querySelector('input.bo-edit');
 badInput.value = '-5';
 badInput.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+await wait(40);
+const stillOpen = document.querySelectorAll('.row')[0].querySelector('input.bo-edit');
+if (stillOpen?.getAttribute('aria-invalid') !== 'true') fail('a refused edit should keep the editor open, marked invalid');
+stillOpen.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 await wait(40);
 const afterBad = document.querySelectorAll('.row')[0].querySelectorAll('.c')[TARGET_COL].textContent.trim();
 if (afterBad !== '999.99') fail(`validate should reject the negative edit (cell shows "${afterBad}")`);

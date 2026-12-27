@@ -115,3 +115,123 @@ describe('findBar', () => {
     expect(findInput()).toBeNull();
   });
 });
+
+// Rows folded away (a closed group, a closed tree node) are still rows of the
+// grid: find counts them and opens what hides a match when it steps there.
+describe('findBar and folded rows', () => {
+  const sectorRows: GridRow[] = [
+    { id: 1, sym: 'VCB', name: 'Vietcombank', sector: 'Bank' },
+    { id: 2, sym: 'TCB', name: 'Techcombank', sector: 'Bank' },
+    { id: 3, sym: 'FPT', name: 'FPT Corp', sector: 'Tech' },
+    { id: 4, sym: 'CMG', name: 'CMC Corp', sector: 'Tech' },
+  ];
+  const sectorCols: ColumnDef[] = [
+    { type: 'text', key: 'sym', header: 'Sym' },
+    { type: 'text', key: 'name', header: 'Name' },
+  ];
+  const shownRows = () => grid!.target.querySelectorAll('.viewport .row').length;
+  // The group header rows' toggles (not the sticky copy of the current group).
+  const toggles = () => [...grid!.target.querySelectorAll('.viewport .grouprow .toggle')] as HTMLElement[];
+  const closeGroup = (value: string) => {
+    toggles().find((t) => t.querySelector('.val')?.textContent === value)!.click();
+    flushSync();
+  };
+
+  it('finds a match inside a closed group and opens the group to show it', async () => {
+    grid = mountGrid({ rows: sectorRows, columns: sectorCols, groupBy: ['sector'], findBar: true });
+    closeGroup('Tech');
+    expect(shownRows()).toBe(2);
+    await openWithKeys();
+    type('corp');
+    expect(count()).toBe('1 of 2');
+    expect(shownRows()).toBe(4);
+    expect(active()).toBe('FPT Corp');
+    key(findInput()!, 'Enter');
+    expect(count()).toBe('2 of 2');
+    expect(active()).toBe('CMC Corp');
+  });
+
+  it('leaves a closed group closed until a step lands in it', async () => {
+    grid = mountGrid({ rows: sectorRows, columns: sectorCols, groupBy: ['sector'], findBar: true });
+    closeGroup('Tech'); // the click leaves the focus on that header
+    grid.api().focusCell(1, 'sym'); // a find starts from the focused cell
+    flushSync();
+    await openWithKeys();
+    type('c'); // VCB, Vietcombank, TCB, Techcombank, then FPT Corp, CMG, CMC Corp
+    expect(count()).toBe('1 of 7');
+    expect(active()).toBe('VCB');
+    expect(shownRows()).toBe(2);
+    for (let i = 0; i < 4; i++) key(findInput()!, 'Enter');
+    expect(count()).toBe('5 of 7');
+    expect(active()).toBe('FPT Corp');
+    expect(shownRows()).toBe(4);
+  });
+
+  it('opens every level of a nested group', async () => {
+    const nested = sectorRows.map((r) => ({ ...r, board: Number(r.id) % 2 ? 'HOSE' : 'HNX' }));
+    grid = mountGrid({ rows: nested, columns: sectorCols, groupBy: ['sector', 'board'], findBar: true });
+    // Close every group, last first, so the inner ones close before their parents.
+    for (let i = toggles().length - 1; i >= 0; i--) {
+      toggles()[i].click();
+      flushSync();
+    }
+    expect(toggles()).toHaveLength(2);
+    expect(shownRows()).toBe(0);
+    await openWithKeys();
+    type('cmc');
+    expect(count()).toBe('1 of 1');
+    expect(active()).toBe('CMC Corp');
+  });
+
+  it('finds a match under a closed tree node and opens its parents', async () => {
+    const tree: GridRow[] = [
+      {
+        id: 1,
+        sym: 'BANK',
+        name: 'Banks',
+        kids: [
+          { id: 11, sym: 'VCB', name: 'Vietcombank' },
+          { id: 12, sym: 'PRIV', name: 'Private', kids: [{ id: 121, sym: 'TCB', name: 'Techcombank' }] },
+        ],
+      },
+      { id: 2, sym: 'TECH', name: 'Technology', kids: [{ id: 21, sym: 'FPT', name: 'FPT Corp' }] },
+    ];
+    grid = mountGrid({
+      rows: tree,
+      columns: sectorCols,
+      getChildren: (r: GridRow) => r.kids as GridRow[] | undefined,
+      findBar: true,
+    });
+    expect(shownRows()).toBe(2);
+    const e = key(grid.target.querySelector('[role=treegrid]')!, 'f', { ctrlKey: true });
+    expect(e.defaultPrevented).toBe(true);
+    await vi.waitFor(() => {
+      flushSync();
+      expect(findInput()).not.toBeNull();
+    });
+    type('techcom');
+    expect(count()).toBe('1 of 1');
+    const tg = grid.target.querySelector('[role=treegrid]') as HTMLElement;
+    expect(document.getElementById(tg.getAttribute('aria-activedescendant') ?? '')?.textContent?.trim()).toBe('Techcombank');
+    expect(shownRows()).toBe(5); // Banks and Private opened; Technology still closed
+  });
+
+  it('steps to a child row when getChildren builds its rows afresh on every call', async () => {
+    const tree: GridRow[] = [{ id: 1, sym: 'BANK', name: 'Banks', kids: [{ id: 11, sym: 'VCB', name: 'Vietcombank' }] }];
+    grid = mountGrid({
+      rows: tree,
+      columns: sectorCols,
+      getChildren: (r: GridRow) => (r.kids as GridRow[] | undefined)?.map((k) => ({ ...k })),
+      findBar: true,
+    });
+    const tg = grid.target.querySelector('[role=treegrid]') as HTMLElement;
+    key(tg, 'f', { ctrlKey: true });
+    await vi.waitFor(() => {
+      flushSync();
+      expect(findInput()).not.toBeNull();
+    });
+    type('vietcom');
+    expect(count()).toBe('1 of 1');
+    expect(document.getElementById(tg.getAttribute('aria-activedescendant') ?? '')?.textContent?.trim()).toBe('Vietcombank');
+  });
+});
