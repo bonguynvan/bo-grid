@@ -279,12 +279,17 @@
     emitWrite(w);
     return true;
   }
-  // A custom editor's typed value: no parsing, still validated.
-  function commitValue(r: number, c: number, rowId: string | number, value: unknown) {
-    if (!isOpenEdit(rowId, c)) return;
-    closeEdit();
+  // A custom editor's typed value: no parsing, still validated. Whether it
+  // was saved: not when `validate` refuses it (the edit stays open), nor when
+  // the edit has ended (a commit after an await, when the user has left).
+  function commitValue(r: number, c: number, rowId: string | number, value: unknown): boolean {
+    if (!isOpenEdit(rowId, c)) return false;
     const w = checkWrite(r, c, value);
-    if (w) emitWrite(w);
+    if (!w) return false;
+    if (!isOpenEdit(rowId, c)) return false; // `validate` ended the edit itself
+    closeEdit();
+    emitWrite(w);
+    return true;
   }
 
   // Per-row state (rowstate.svelte.ts): selection, collapsed groups, expanded

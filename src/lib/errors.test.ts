@@ -121,7 +121,9 @@ describe('the error codes page', () => {
     expect(sorted(typed)).toEqual(sorted(thrown));
   });
 
+  // BG2005 to BG2007 are not thrown: connectFeed hands them to `onError`
+  // (worker-feed.test.ts triggers each and checks its code).
   it('tests every code', () => {
-    expect(sorted([...CASES.map(([code]) => code), 'BG1102'])).toEqual(sorted(thrown));
+    expect(sorted([...CASES.map(([code]) => code), 'BG1102', 'BG2005', 'BG2006', 'BG2007'])).toEqual(sorted(thrown));
   });
 });

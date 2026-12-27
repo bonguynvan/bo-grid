@@ -26,15 +26,18 @@ A column's `editor` replaces the built-in input. It receives `value`, `row`, `co
 
   let { value, commit }: CellEditorProps = $props();
   let qty = $state(untrack(() => Number(value) || 0));
+  let refused = $state(false);
+  // commit() answers false when the column's `validate` turns the value down.
+  const save = () => (refused = !commit(qty));
 </script>
 
-<span role="spinbutton" tabindex="0" aria-label="Quantity" aria-valuenow={qty}
+<span role="spinbutton" tabindex="0" aria-label="Quantity" aria-valuenow={qty} aria-invalid={refused}
   onkeydown={(e) => {
     if (e.key === 'ArrowUp') qty += 100;
     else if (e.key === 'ArrowDown') qty = Math.max(0, qty - 100);
-    else if (e.key === 'Enter') commit(qty);
+    else if (e.key === 'Enter') save();
   }}>{qty}</span>
-<button type="button" onclick={() => commit(qty)}>OK</button>
+<button type="button" onclick={save}>OK</button>
 ```
 
 ```ts
@@ -43,7 +46,11 @@ import Stepper from './Stepper.svelte';
 { type: 'number', key: 'qty', header: 'Qty', editable: true, editor: Stepper }
 ```
 
-The committed value still goes through the column's `validate`, then to `onCellEdit`. An editor also makes a display widget editable: `rating`, `tags`, `badge` and the other display types are read-only until they have one.
+The committed value still goes through the column's `validate`, then to `onCellEdit`. `commit` returns whether the value was saved. When `validate` turns it down, `commit` returns `false` and the editor stays open, so it can say what is wrong and let the user correct it; <kbd>Escape</kbd> still cancels, and if the user leaves instead, the old value stays and the cell is outlined for a moment. `commit` also returns `false` once the edit has ended, which matters to an editor that commits after an `await`.
+
+An editor needs nothing focusable in it: the grid then focuses the editor itself, so that leaving it still cancels.
+
+An editor also makes a display widget editable: `rating`, `tags`, `badge` and the other display types are read-only until they have one.
 
 ```ts
 import RatingEditor from './RatingEditor.svelte';

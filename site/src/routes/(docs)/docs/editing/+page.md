@@ -40,7 +40,7 @@ Keep the rows in `$state` so the cell shows the new value once you write it. The
 - <kbd>Enter</kbd> or leaving the cell saves; <kbd>Tab</kbd> saves and moves to the next cell (on to the next row at the end of one); <kbd>Escape</kbd> cancels. The grid keeps the keyboard afterwards.
 - Picking an option in a dropdown with the pointer saves at once; with the arrow keys, <kbd>Enter</kbd> saves.
 - What you type is yours until you save: a live update to the cell does not overwrite it.
-- A value the grid refuses (text in a number column, or one `validate` turns down) is not dropped on <kbd>Enter</kbd> or <kbd>Tab</kbd>: the editor stays open, marked invalid (`aria-invalid`), with the text to correct. <kbd>Escape</kbd> cancels. Leaving the cell with a refused value closes the editor and keeps the old value.
+- A value the grid refuses (text in a number column, or one `validate` turns down) is not dropped on <kbd>Enter</kbd> or <kbd>Tab</kbd>: the editor stays open, marked invalid (`aria-invalid`), with the text to correct. <kbd>Escape</kbd> cancels. Leaving the cell with a refused value closes the editor and keeps the old value, and the cell is outlined for a moment to show that what was typed there was not taken.
 
 ## The editor for each type
 

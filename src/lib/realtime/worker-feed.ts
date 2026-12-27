@@ -206,7 +206,9 @@ export function connectFeed<K, P>(worker: FeedWorker, opts: ConnectFeedOptions<K
     waiting = false;
     stalled = false;
     pending = r.pending ?? 0;
-    if (r.error !== undefined) onError(new Error(`bo-grid feed: ${r.dropped} patches could not be sent from the worker (${r.error})`));
+    if (r.error !== undefined) {
+      onError(boError(Error, 'BG2005', `connectFeed("${name}"): ${r.dropped} patches could not be sent from the worker (${r.error}).`, 'Push only data that can be structured-cloned: plain objects, arrays, numbers and strings, with no functions, DOM nodes or proxies.'));
+    }
     const batch = r.batch ?? [];
     if (batch.length === 0) return;
     try {
@@ -230,7 +232,7 @@ export function connectFeed<K, P>(worker: FeedWorker, opts: ConnectFeedOptions<K
     if (offers === 1) offered = Date.now();
     else if (offered && Date.now() - offered >= NO_SERVER) {
       offered = 0;
-      onError(new Error(`bo-grid feed: no serveFeed("${name}") answered in the worker within ${NO_SERVER / 1000} s`));
+      onError(boError(Error, 'BG2006', `connectFeed: no serveFeed("${name}") answered in the worker within ${NO_SERVER / 1000} s.`, `Call serveFeed({ name: '${name}' }) in the worker's script, and check that the worker loaded and that both ends use the same name.`));
     }
     retry = setTimeout(offer, RETRY);
   }
@@ -245,7 +247,7 @@ export function connectFeed<K, P>(worker: FeedWorker, opts: ConnectFeedOptions<K
       // again rather than waited on for ever.
       if (!stalled) {
         stalled = true;
-        onError(new Error(`bo-grid feed: the worker has not answered for ${STALL / 1000} s`));
+        onError(boError(Error, 'BG2007', `connectFeed("${name}"): the worker has not answered for ${STALL / 1000} s.`, 'Keep the worker free to answer: break up long synchronous work in it, and check that it has not crashed. The feed goes on asking, and resumes when the worker answers.'));
       }
     }
     waiting = true;

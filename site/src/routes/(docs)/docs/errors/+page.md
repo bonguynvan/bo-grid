@@ -86,6 +86,18 @@ A coding agent that hits one of these errors can follow the fix as written, with
 
 **`TradeTape`: the capacity is below 1 or not a finite number.** Pass how many trades to keep, such as `new TradeTape(500)`; a fraction is rounded down. See [Depth ladder](../depth-ladder/).
 
+### BG2005
+
+**`connectFeed`: the worker could not send some patches.** Handed to `onError`, not thrown; those patches are lost and the feed goes on. A patch held something that cannot cross from a worker, such as a function, a DOM node or a proxy. Push plain data: objects, arrays, numbers and strings. See [Worker feed](../worker-feed/).
+
+### BG2006
+
+**`connectFeed`: no `serveFeed` took the connection within 5 seconds.** Handed to `onError` once; the page goes on offering the connection. Call `serveFeed()` in the worker's script, check that the worker loaded (a wrong URL fails quietly), and give both ends the same `name`. See [Worker feed](../worker-feed/).
+
+### BG2007
+
+**`connectFeed`: a connected worker has not answered for 1 second.** Handed to `onError` once per stall; `feed.stalled` is true until it answers. The worker is busy in one long task, or has crashed. Break up long synchronous work in the worker; the feed asks again and resumes by itself. See [Worker feed](../worker-feed/).
+
 ## Trading
 
 ### BG3001
