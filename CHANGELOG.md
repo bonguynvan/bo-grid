@@ -5,6 +5,48 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [3.5.0] — 2026-12-27
+
+**The rest of a refused edit, and coded feed errors.** A custom editor hears
+when its value is turned down, a cell shows that what was typed in it was
+not taken, and the worker feed's diagnostics carry codes and fixes.
+
+### Added
+
+- **A custom editor's `commit(value)` returns whether the value was saved.**
+  It returns `false` when the column's `validate` turns the value down, so
+  the editor can say so: `if (!commit(qty)) invalid = true`. It also returns
+  `false` once the edit has ended, for an editor that commits after an
+  `await`.
+- **Error codes for the worker feed's diagnostics.** What `connectFeed`
+  hands to `onError` is now a coded error with the fix in its message, like
+  the errors bo-grid throws: `BG2005` (patches that could not be sent),
+  `BG2006` (no `serveFeed` answered within 5 s) and `BG2007` (the worker has
+  not answered for 1 s). Their messages changed with it; match the `code`,
+  which never changes meaning.
+
+### Changed
+
+- **A custom editor stays open when `validate` turns its value down.** It
+  used to close and keep the old value with no sign, as the built-in editor
+  did before 3.4.0. Escape, or focus leaving the editor, still cancels.
+- **A custom editor with nothing focusable in it takes the focus itself,**
+  so leaving it cancels the edit and Escape reaches it, as for any other
+  editor.
+- **A cell left with a refused value is outlined for a moment.** Clicking
+  away from an editor whose text is not a number, or that `validate` turns
+  down, still closes it and keeps the old value; the cell now shows, for
+  under a second, that what was typed there was not taken. The same for a
+  custom editor left after a refusal. Under reduced motion the outline is
+  held and removed, not faded.
+
+### Fixed
+
+- **The tests run on Node.js 25 and later.** Node's own `localStorage`
+  global, which is undefined by default, took the place of jsdom's, and the
+  tests that save a layout failed. Contributors only; nothing in the package
+  changes.
+
 ## [3.4.0] — 2026-12-27
 
 **Folded rows, checkbox runs and refused edits.** Find reaches rows inside
