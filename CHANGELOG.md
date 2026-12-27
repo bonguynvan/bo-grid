@@ -5,6 +5,49 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [3.4.0] — 2026-12-27
+
+**Folded rows, checkbox runs and refused edits.** Find reaches rows inside
+closed groups and tree nodes, a Shift+click ticks a run of rows, the header
+checkbox covers a whole tree, and an editor no longer drops a refused value
+without a word.
+
+### Added
+
+- **Shift+click a row checkbox to tick a run.** Every row shown from the last
+  one ticked to this one takes the state of the box clicked, so the same
+  gesture clears a run. Shift+Space does it from the keyboard. Rows folded
+  into a closed group between the two are left as they are. In-memory rows.
+- **Numbers typed in the grid's locale.** A number column reads `1,5` as 1.5
+  and `1.234,5` as 1234.5 where the column's `locale` (or the grid's) writes
+  numbers that way, and `1,234.5` as 1234.5 in `en-US`. Until now each of
+  these was refused. A number written as in code (`1500.5`) reads as before
+  in every locale, and grouped digits must be grouped as the locale groups
+  them, so `1,5` and `0,125` are still refused in `en-US`, never read as 15
+  or 125. Paste and the fill handle read numbers the same way.
+
+### Changed
+
+- **A refused value keeps the editor open.** On Enter or Tab, text that is
+  not a number, or a value `validate` turns down, used to close the editor
+  and keep the old value with no sign of why. The editor now stays open with
+  the text, marked `aria-invalid` and outlined; typing clears the mark and
+  Escape cancels. Leaving the cell with a refused value still closes the
+  editor and keeps the old value. Enter on an editor nobody typed in closes
+  it as before.
+
+### Fixed
+
+- **Find skipped rows inside a closed group or under a closed tree node.**
+  The find bar counts those rows, and stepping to a match there opens the
+  group, or the tree nodes above the row, and focuses it. A tree that loads
+  children on demand, and server-side groups, are searched as far as loaded.
+- **The header checkbox ticked only the top level of a tree,** while showing
+  every row as ticked. It now covers every level, open or closed, and stays
+  indeterminate until all of them are ticked. `api.getSelectedRows()`
+  returns ticked child rows too; it returned top-level rows only. With
+  `rowSelection`, the grid now calls `getChildren` on closed rows as well.
+
 ## [3.3.2] — 2026-11-18
 
 **Types and imports for Node-style module resolution.** An app compiled with
@@ -31,6 +74,8 @@ TypeScript's `moduleResolution: "node16"` or `"nodenext"` (the default of
 
 A test now fails on a relative import without its extension, and CI loads the
 built package in Node.js and type-checks it under `nodenext`.
+
+Thanks to @trackoor for the detailed report and reproduction.
 
 ## [3.3.1] — 2026-11-09
 
