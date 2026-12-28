@@ -128,8 +128,9 @@
     /** The editor's text, to parse and save. False when the grid refuses it
         (not a number, turned down by `validate`). */
     onEditCommit?: (raw: string) => boolean;
-    /** A custom editor's committed value (typed, not a string to parse). */
-    onEditCommitValue?: (value: unknown) => void;
+    /** A custom editor's committed value (typed, not a string to parse).
+        Whether it was saved. */
+    onEditCommitValue?: (value: unknown) => boolean;
     /** What has been typed so far in the editor, as it changes. */
     onEditDraft?: (raw: string) => void;
     onEditCancel?: () => void;
@@ -159,6 +160,7 @@
       .join('');
   }
 
+  const REFUSED_MS = 900;
   let cancelled = false;
   // The editor's text when it opened: Enter on an untouched editor closes it,
   // whatever the grid makes of that text (a blank number cell is not a trap).
@@ -202,6 +204,7 @@
   function onCustomEditKey(e: KeyboardEvent) {
     e.stopPropagation();
     if (e.key === 'Escape') {
+      valueRefused = false;
       onEditCancel?.();
       onEditKeyDone?.(0);
     } else if (e.key === 'Enter') {
@@ -215,15 +218,30 @@
   }
   function onCustomEditFocusOut(e: FocusEvent) {
     const host = e.currentTarget as HTMLElement;
+    const cell = host.closest<HTMLElement>('.c');
     setTimeout(() => {
-      if (!host.isConnected || !host.contains(document.activeElement)) onEditCancel?.();
+      if (host.isConnected && host.contains(document.activeElement)) return;
+      onEditCancel?.();
+      // Left after `validate` turned its value down: the cell says so.
+      if (valueRefused) showRefused(cell);
+      valueRefused = false;
     }, 0);
   }
+  // The editor's first control takes the focus, or the editor itself when it
+  // has none (it is focusable for that: focus leaving it is what cancels).
   function focusFirst(node: HTMLElement) {
+    valueRefused = false;
     const target = node.querySelector<HTMLElement>(
       '[autofocus], input, select, textarea, button, [tabindex]:not([tabindex="-1"])',
     );
     (target ?? node).focus();
+  }
+  // Whether a custom editor's last commit was turned down.
+  let valueRefused = false;
+  function commitCustom(v: unknown): boolean {
+    const saved = onEditCommitValue?.(v) ?? true;
+    valueRefused = !saved;
+    return saved;
   }
   function onEditBlur(e: FocusEvent) {
     const v = (e.currentTarget as HTMLInputElement).value;
@@ -237,8 +255,33 @@
       cancelled = false;
       onEditCancel?.();
     } else if (onEditCommit?.(v) === false) {
-      onEditCancel?.(); // refused, and the user has left: the old value stays
+      // Refused, and the user has left: the old value stays, and the cell
+      // shows for a moment that what was typed there was not taken.
+      const cell = (e.currentTarget as HTMLElement).closest<HTMLElement>('.c');
+      onEditCancel?.();
+      if (v !== openedWith) showRefused(cell);
     }
+  }
+  // A short outline in the colour of an invalid editor, fading out (held, then
+  // gone, under reduced motion). An outline, so the selection's own shadow
+  // stays as it is. Set by hand: one cell, once, at no cost to the others.
+  function showRefused(cell: HTMLElement | null): void {
+    if (typeof cell?.animate !== 'function') return;
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const ring = { outlineStyle: 'solid', outlineWidth: '2px', outlineOffset: '-2px' };
+    const mark = cell.animate([{ ...ring, outlineColor: 'var(--bo-amber)' }, { ...ring, outlineColor: 'transparent' }], {
+      duration: REFUSED_MS,
+      easing: still ? 'steps(1, end)' : 'ease-in',
+    });
+    // The element is reused for whichever row comes to this place (a sort, a
+    // scroll): the mark belongs to the row it was for, and goes when it does.
+    const stop = $effect.root(() => {
+      $effect(() => {
+        void [rowKey, col.key];
+        return () => mark.cancel();
+      });
+    });
+    setTimeout(stop, REFUSED_MS);
   }
 
   // Dynamic field read. row is a runes class instance, so row[col.key] still
@@ -523,6 +566,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <span
       class="bo-edit-custom"
+      tabindex="-1"
       use:focusFirst
       onkeydown={onCustomEditKey}
       onfocusout={onCustomEditFocusOut}
@@ -535,7 +579,7 @@
         {row}
         column={col}
         {seed}
-        commit={(v: unknown) => onEditCommitValue?.(v)}
+        commit={commitCustom}
         cancel={() => onEditCancel?.()}
       />
     </span>
@@ -665,6 +709,7 @@
     width: 100%;
     height: 100%;
     min-width: 0;
+    outline: none; /* focusable only to hold the focus; the cell shows it */
   }
   .c {
     position: relative;

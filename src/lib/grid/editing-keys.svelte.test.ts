@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import type { CellEditEvent, ColumnDef, GridRow } from './column.js';
 import { mountGrid, type MountedGrid } from './test-fixtures/mount-grid.js';
+import CommitEditor, { answers, last } from './test-fixtures/CommitEditor.svelte';
 
 // The keyboard keeps working through an edit: a key that ends it (Enter,
 // Tab, Escape) gives the focus back to the grid, Tab moves on, and what the
@@ -382,6 +383,169 @@ describe('a refused value', () => {
     flushSync();
     expect(editor()).toBeNull();
     expect(edits).toHaveLength(0);
+  });
+
+  // The user has moved on, so the editor cannot stay: the cell itself shows,
+  // for a moment, that what was typed there was not taken.
+  describe('the cell left behind', () => {
+    const cancel = vi.fn();
+    const animate = vi.fn(() => ({ cancel }));
+    const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+    const before = proto.animate;
+    afterEach(() => {
+      proto.animate = before;
+      animate.mockClear();
+      cancel.mockClear();
+    });
+    const pxCell = () => m!.target.querySelector('[id$="-r0-c1"]') as HTMLElement;
+
+    it('is outlined for a moment when its refused value was left', () => {
+      mount();
+      proto.animate = animate; // jsdom has no Web Animations
+      openOn(1, 'px');
+      type('abc');
+      editor()!.dispatchEvent(new FocusEvent('blur'));
+      flushSync();
+      expect(animate).toHaveBeenCalledTimes(1);
+      expect(animate.mock.contexts[0]).toBe(pxCell());
+    });
+
+    it('is not when the value was saved, cancelled, or never typed', () => {
+      mount();
+      proto.animate = animate;
+      openOn(1, 'px');
+      type('12');
+      editor()!.dispatchEvent(new FocusEvent('blur'));
+      flushSync();
+      openOn(1, 'px');
+      type('abc');
+      press(editor()!, 'Escape');
+      openOn(2, 'px');
+      editor()!.dispatchEvent(new FocusEvent('blur'));
+      flushSync();
+      expect(edits.map((e) => e.value)).toEqual([12, 20]);
+      expect(animate).not.toHaveBeenCalled();
+    });
+
+    it('is not when a blank number cell was opened and left untouched', () => {
+      m = mountGrid({ columns, rows: [{ id: 1, sym: 'AAA', px: null, side: 'Buy' }], onCellEdit: (e: CellEditEvent) => edits.push(e) });
+      proto.animate = animate;
+      openOn(1, 'px');
+      editor()!.dispatchEvent(new FocusEvent('blur'));
+      flushSync();
+      expect(editor()).toBeNull();
+      expect(edits).toHaveLength(0);
+      expect(animate).not.toHaveBeenCalled();
+    });
+
+    // A row's cells are reused for whichever row comes to that place.
+    it('loses the outline when its place goes to another row', () => {
+      mount();
+      proto.animate = animate;
+      openOn(1, 'px');
+      type('abc');
+      editor()!.dispatchEvent(new FocusEvent('blur'));
+      flushSync();
+      expect(cancel).not.toHaveBeenCalled();
+      m!.api().applyState({ ...m!.api().getState(), sorts: [{ key: 'px', dir: 'desc' }] });
+      flushSync();
+      expect(pxCell().textContent).toContain('20');
+      expect(cancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('works where the browser has no Web Animations', () => {
+      mount();
+      proto.animate = undefined;
+      openOn(1, 'px');
+      type('abc');
+      editor()!.dispatchEvent(new FocusEvent('blur'));
+      flushSync();
+      expect(editor()).toBeNull();
+    });
+  });
+
+  describe('a custom editor', () => {
+    const custom = () => m!.target.querySelector('.commit-editor') as HTMLInputElement | null;
+    function mountCustom(): void {
+      answers.length = 0;
+      m = mountGrid({
+        columns: [{ type: 'number', key: 'px', header: 'Px', editable: true, editor: CommitEditor, validate: (v: unknown) => Number(v) >= 0 }],
+        rows: rows(),
+        onCellEdit: (e: CellEditEvent) => edits.push(e),
+      });
+      openOn(1, 'px');
+    }
+
+    it('hears false from commit and stays open when validate turns the value down', () => {
+      mountCustom();
+      custom()!.value = '-4';
+      press(custom()!, 'Enter');
+      expect(answers).toEqual([false]);
+      expect(custom()).not.toBeNull();
+      expect(edits).toHaveLength(0);
+    });
+
+    it('hears false, and nothing is written, once the edit has ended', () => {
+      mountCustom();
+      press(custom()!, 'Escape');
+      expect(custom()).toBeNull();
+      expect(last.commit!(4)).toBe(false);
+      expect(edits).toHaveLength(0);
+    });
+
+    it('can take the focus, and so be left, with nothing focusable in it', () => {
+      mountCustom();
+      expect(custom()!.closest('.bo-edit-custom')!.getAttribute('tabindex')).toBe('-1');
+    });
+
+    describe('left after a refusal', () => {
+      const cancel = vi.fn();
+      const animate = vi.fn(() => ({ cancel }));
+      const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+      const before = proto.animate;
+      afterEach(() => {
+        proto.animate = before;
+        animate.mockClear();
+        vi.useRealTimers();
+      });
+      function leave(): void {
+        custom()!.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+        vi.runAllTimers();
+        flushSync();
+      }
+
+      it('closes, keeps the old value and outlines its cell for a moment', () => {
+        vi.useFakeTimers();
+        mountCustom();
+        proto.animate = animate;
+        custom()!.value = '-4';
+        press(custom()!, 'Enter');
+        (m!.target.querySelector('[role=grid]') as HTMLElement).focus();
+        leave();
+        expect(custom()).toBeNull();
+        expect(edits).toHaveLength(0);
+        expect(animate).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not outline a cell whose editor was left without a refusal', () => {
+        vi.useFakeTimers();
+        mountCustom();
+        proto.animate = animate;
+        (m!.target.querySelector('[role=grid]') as HTMLElement).focus();
+        leave();
+        expect(custom()).toBeNull();
+        expect(animate).not.toHaveBeenCalled();
+      });
+    });
+
+    it('hears true and closes when the value is saved', () => {
+      mountCustom();
+      custom()!.value = '4';
+      press(custom()!, 'Enter');
+      expect(answers).toEqual([true]);
+      expect(custom()).toBeNull();
+      expect(edits.map((e) => e.value)).toEqual([4]);
+    });
   });
 
   it('reads a number typed in the grid locale', () => {

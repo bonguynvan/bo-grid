@@ -4,7 +4,7 @@
 // without reading the source. Codes never change meaning; the docs page lists
 // them all (site: /docs/errors/, checked against this source by a test).
 
-/** Every code bo-grid throws. Each has an entry at /docs/errors/, and a code never changes meaning. */
+/** Every code bo-grid throws, or hands to an `onError`. Each has an entry at /docs/errors/, and a code never changes meaning. */
 export type BoGridErrorCode =
   // grid: hotkeys
   | 'BG1001'
@@ -22,6 +22,9 @@ export type BoGridErrorCode =
   | 'BG2002'
   | 'BG2003'
   | 'BG2004'
+  | 'BG2005'
+  | 'BG2006'
+  | 'BG2007'
   // bo-grid/trading
   | 'BG3001'
   | 'BG3002'

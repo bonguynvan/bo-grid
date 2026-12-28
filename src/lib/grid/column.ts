@@ -369,8 +369,14 @@ export interface CellEditorProps {
   column: ColumnDef;
   /** The key that started type-to-edit, or null when opened by double-click/Enter. */
   seed: string | null;
-  /** Save `value` (validated, then emitted through onCellEdit) and close. */
-  commit: (value: unknown) => void;
+  /** Save `value` (validated, then emitted through onCellEdit) and close.
+      Returns whether it was saved. False when the column's `validate` turns
+      the value down: the editor then stays open while the focus is in it, to
+      say so and let the user correct it. Also false once the edit has ended
+      (Escape, or focus left), e.g. for a commit after an `await`.
+      @example
+      if (!commit(Number(text))) invalid = true; */
+  commit: (value: unknown) => boolean;
   /** Close without saving. */
   cancel: () => void;
 }

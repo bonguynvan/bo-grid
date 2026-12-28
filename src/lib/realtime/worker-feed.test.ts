@@ -185,7 +185,7 @@ describe('serveFeed and connectFeed', () => {
       ['A', { px: 1 }],
       ['C', { px: 3 }],
     ]);
-    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('1 patches could not be sent') }));
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'BG2005', message: expect.stringContaining('1 patches could not be sent') }));
     expect(workerErrors).toHaveBeenCalledTimes(1);
     source.push('D', { px: 4 });
     f.run();
@@ -241,7 +241,26 @@ describe('serveFeed and connectFeed', () => {
     await delivered();
     expect(feed.stalled).toBe(true);
     expect(asks).toHaveLength(2);
-    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('has not answered') }));
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'BG2007', message: expect.stringContaining('has not answered') }));
+  });
+
+  it('says so once when no serveFeed takes the connection within 5 s', () => {
+    vi.useFakeTimers();
+    try {
+      const worker: FeedWorker = { postMessage() {} }; // a worker that never serves
+      const onError = vi.fn();
+      const feed = track(connectFeed<string, Patch>(worker, { apply: () => {}, name: 'quotes', onError }));
+      vi.advanceTimersByTime(4900);
+      expect(onError).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(2000);
+      expect(onError).toHaveBeenCalledTimes(1);
+      const err = onError.mock.calls[0][0] as Error & { code?: string };
+      expect(err.code).toBe('BG2006');
+      expect(err.message).toMatch(/^BG2006: .*serveFeed\("quotes"\).* Fix: .+ See https:\/\/\S+#bg2006$/);
+      expect(feed.connected).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('serves feeds by name, one each, and refuses a second of the same name', async () => {

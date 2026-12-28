@@ -61,6 +61,8 @@ On the page, `onError` also hears when:
 - no `serveFeed` answers within 5 s (a wrong name, or a worker that failed to load);
 - a connected worker leaves a request unanswered for 1 s. `feed.stalled` turns true, and the page asks again.
 
+Each of these arrives as an error with a stable `code` and the fix in its message: `BG2005` for dropped patches, `BG2006` for no server, `BG2007` for a stall (see [Errors](../errors/)). An error thrown by your own `apply` is passed on as it is.
+
 `stop()` keeps what waits in the worker for the next `start()`; a batch already on its way is still applied.
 
 ## When it pays

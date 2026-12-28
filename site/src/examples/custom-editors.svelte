@@ -5,8 +5,9 @@
 
   const columns: ColumnDef[] = [
     { type: 'text', key: 'symbol', header: 'Symbol', width: 100 },
-    // A custom editor component instead of the built-in input.
-    { type: 'number', key: 'qty', header: 'Qty (lots of 100)', width: 230, decimals: 0, editable: true, editor: Stepper },
+    // A custom editor component instead of the built-in input. `validate` turns
+    // down an order of no lots: the editor stays open and marks the quantity.
+    { type: 'number', key: 'qty', header: 'Qty (lots of 100)', width: 230, decimals: 0, editable: true, editor: Stepper, validate: (qty) => Number(qty) >= 100 },
     // `parse` reads typed or pasted text: "1,250.5" or "$1250.5" become 1250.5.
     {
       type: 'price', key: 'price', header: 'Price', width: 130, editable: true,
